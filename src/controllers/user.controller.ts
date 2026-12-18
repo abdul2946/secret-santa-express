@@ -1,0 +1,63 @@
+import type { Request, Response } from "express";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "../db/index.ts";
+import { users } from "../db/schema.ts";
+import { getBody } from "../middlewares/validate-data.middleware.ts";
+import { asyncHandler } from "../utils/async-handler.ts";
+import { ApiError, ApiResponse } from "../utils/ApiResponse.ts";
+import { comparePassword, hashPassword } from "../utils/password-helper.ts";
+import { genAccessToken } from "../utils/token-utils.ts";
+
+export const phoneSchema = z.string().trim().regex(/^\+?\d{7,15}$/, "Invalid phone number");
+
+export const loginSchema = z.object({
+	phone: phoneSchema,
+	password: z.string().min(1),
+});
+
+export const changePasswordSchema = z.object({
+	currentPassword: z.string().min(1),
+	newPassword: z.string().min(8).max(72), // bcrypt ignores bytes past 72
+});
+
+const cookieOptions = {
+	httpOnly: true,
+	secure: true,
+};
+
+export const publicUser = ({ password, ...rest }: typeof users.$inferSelect) => rest;
+
+export const login = asyncHandler(async (req: Request, res: Response) => {
+	const { phone, password } = getBody<z.infer<typeof loginSchema>>(req);
+
+	const [user] = await db.select().from(users).where(eq(users.phone, phone)).limit(1);
+	if (!user || !(await comparePassword(password, user.password))) {
+		throw new ApiError(401, "Invalid phone number or password");
+	}
+
+	const accessToken = genAccessToken(user);
+	return res
+		.cookie("accessToken", accessToken, cookieOptions)
+		.json(new ApiResponse(200, { user: publicUser(user), accessToken }, "Logged in"));
+});
+
+export const logout = asyncHandler(async (_req: Request, res: Response) => {
+	return res.clearCookie("accessToken", cookieOptions).json(new ApiResponse(200, null, "Logged out"));
+});
+
+export const me = asyncHandler(async (req: Request, res: Response) => {
+	return res.json(new ApiResponse(200, publicUser(req.user!)));
+});
+
+export const changePassword = asyncHandler(async (req: Request, res: Response) => {
+	const { currentPassword, newPassword } = getBody<z.infer<typeof changePasswordSchema>>(req);
+	const user = req.user!;
+
+	if (!(await comparePassword(currentPassword, user.password))) {
+		throw new ApiError(400, "Current password is incorrect");
+	}
+
+	await db.update(users).set({ password: await hashPassword(newPassword) }).where(eq(users.id, user.id));
+	return res.json(new ApiResponse(200, null, "Password changed"));
+});
