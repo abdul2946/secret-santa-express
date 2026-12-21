@@ -6,6 +6,7 @@ import { db, isForeignKeyViolation, isUniqueViolation } from "../db/index.ts";
 import { chits, teams, users } from "../db/schema.ts";
 import { getBody, getParams } from "../middlewares/validate-data.middleware.ts";
 import { strandsSomeone, withTeamLock } from "../services/chit-draw.ts";
+import { loadTeamDraw } from "../services/chit-key.ts";
 import { asyncHandler } from "../utils/async-handler.ts";
 import { ApiError, ApiResponse } from "../utils/ApiResponse.ts";
 import { hashPassword } from "../utils/password-helper.ts";
@@ -32,16 +33,8 @@ const STRANDED = "This change would leave a team member with only their own chit
 
 // Active members and the chits drawn so far in a team.
 const drawState = async (teamId: number) => {
-	const members = await db
-		.select({ id: users.id })
-		.from(users)
-		.where(and(eq(users.teamId, teamId), eq(users.active, true)));
-	const teamChits = await db
-		.select({ giverId: chits.giverId, receiverId: chits.receiverId })
-		.from(chits)
-		.innerJoin(users, eq(users.id, chits.giverId))
-		.where(eq(users.teamId, teamId));
-	return { memberIds: members.map((m) => m.id), teamChits };
+	const { members, teamChits } = await loadTeamDraw(teamId);
+	return { memberIds: members.filter((m) => m.active).map((m) => m.id), teamChits };
 };
 
 // Only regular users; their team never changes, so it is safe to read before taking the team lock.

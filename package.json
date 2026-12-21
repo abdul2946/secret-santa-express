@@ -9,7 +9,7 @@
     "migrate": "drizzle-kit generate && drizzle-kit migrate",
     "studio": "drizzle-kit studio",
     "typecheck": "tsc",
-    "test": "tsx --test src/services/chit-draw.test.ts",
+    "test": "tsx --test src/services/chit-draw.test.ts src/services/chit-key.test.ts",
     "db:push": "drizzle-kit push",
     "create-admin": "tsx src/scripts/create-admin.ts"
   },

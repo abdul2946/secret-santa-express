@@ -25,6 +25,7 @@ export const users = pgTable("users", {
 export const chits = pgTable("chits", {
 	id: serial("id").primaryKey(),
 	giverId: integer("giver_id").notNull().unique().references(() => users.id),
-	receiverId: integer("receiver_id").notNull().unique().references(() => users.id),
+	// HMAC of the receiver's id (see services/chit-key.ts), so the pairing is unreadable in the database.
+	receiverKey: varchar("receiver_key", { length: 64 }).notNull().unique(),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
 });

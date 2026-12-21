@@ -1,0 +1,153 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "af1e0201-1170-4769-8ae5-14bded6534ba",
+  "prevIds": [
+    "c97dec9b-af36-455d-9010-5bd0fe2434b4"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chits"
+      ],
+      "writes": [
+        "s|fk|public.chits.chits_receiver_id_users_id_fkey",
+        "n|fk|public.chits.chits_receiver_id_users_id_fkey",
+        "e|fk|public.chits.chits_receiver_id_users_id_fkey",
+        "n|con|public.chits.chits_receiver_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chits",
+        "n|sch|public",
+        "e|col|public.chits.receiver_id"
+      ]
+    },
+    {
+      "statementType": "drop_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "chits"
+      ],
+      "writes": [
+        "s|uq|public.chits.chits_receiver_id_key",
+        "n|uq|public.chits.chits_receiver_id_key",
+        "e|uq|public.chits.chits_receiver_id_key",
+        "n|con|public.chits.chits_receiver_id_key",
+        "n|rel|public.chits_receiver_id_key"
+      ],
+      "reads": [
+        "n|tbl|public.chits",
+        "n|sch|public",
+        "e|col|public.chits.receiver_id"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.chits.receiver_id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chits",
+        "receiver_key"
+      ],
+      "writes": [
+        "s|col|public.chits.receiver_key",
+        "n|col|public.chits.receiver_key",
+        "e|col|public.chits.receiver_key"
+      ],
+      "reads": [
+        "n|tbl|public.chits",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chits",
+        "receiver_id"
+      ],
+      "writes": [
+        "s|col|public.chits.receiver_id",
+        "n|col|public.chits.receiver_id",
+        "e|col|public.chits.receiver_id"
+      ],
+      "reads": [
+        "n|tbl|public.chits",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "chits"
+      ],
+      "writes": [
+        "s|uq|public.chits.chits_receiver_key_key",
+        "n|uq|public.chits.chits_receiver_key_key",
+        "e|uq|public.chits.chits_receiver_key_key",
+        "n|con|public.chits.chits_receiver_key_key",
+        "n|rel|public.chits_receiver_key_key"
+      ],
+      "reads": [
+        "n|tbl|public.chits",
+        "n|sch|public",
+        "n|col|public.chits.receiver_key"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chits",
+        "name": "receiver_key",
+        "type": "varchar(64)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chits",
+        "name": "chits_receiver_key_key",
+        "nameExplicit": false,
+        "columns": [
+          "receiver_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"chits\",\"receiver_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"chits\",\"chits_receiver_id_users_id_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "uniques\u0000[\"public\",\"chits\",\"chits_receiver_id_key\"]"
+    }
+  ]
+}
