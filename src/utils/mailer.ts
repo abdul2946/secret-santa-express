@@ -7,7 +7,14 @@ const pass = env("SMTP_PASS")?.replace(/\s/g, ""); // a Google App Password (Goo
 if (!user || !pass) throw new Error("SMTP_USER and SMTP_PASS must be set to send password emails");
 // Gmail rewrites any other sender address to the account's own, so only the display name is configurable.
 const from = { name: env("MAIL_FROM_NAME") || "Secret Santa", address: user };
-const transport = nodemailer.createTransport({ service: "gmail", auth: { user, pass } });
+// Short timeouts: Nodemailer's defaults (up to minutes) outlast the host's gateway, which then answers 504 instead of the real error.
+const transport = nodemailer.createTransport({
+	service: "gmail",
+	auth: { user, pass },
+	connectionTimeout: 10_000,
+	greetingTimeout: 10_000,
+	socketTimeout: 20_000,
+});
 
 // The frontend's address, for the sign-in button (CORS_ORIGIN can be "*", so it can't be reused here).
 const loginUrl = `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "")}/login`;
