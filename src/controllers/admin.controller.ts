@@ -131,7 +131,8 @@ export const addMember = asyncHandler(async (req: Request, res: Response) => {
 		} catch (err) {
 			await db.delete(users).where(eq(users.id, created!.id));
 			console.error(err);
-			throw new ApiError(502, "Could not send the password email, so the user was not added. Please try again.");
+			// Admin-only endpoint, so the mail provider's reason is safe to show and saves a trip to the server logs.
+			throw new ApiError(502, `Could not send the password email, so the user was not added. ${(err as Error).message}`);
 		}
 		return created!;
 	});
@@ -154,7 +155,7 @@ export const resetUserPassword = asyncHandler(async (req: Request, res: Response
 		await sendCredentials(user, password, "reset");
 	} catch (err) {
 		console.error(err);
-		throw new ApiError(502, "The password was reset but the email could not be sent. Please reset it again.");
+		throw new ApiError(502, `The password was reset but the email could not be sent. ${(err as Error).message}`);
 	}
 	return res.json(new ApiResponse(200, { user: publicUser(user) }, `New password emailed to ${user.email}`));
 });
