@@ -1,5 +1,4 @@
 import type { Request, Response } from "express";
-import { randomBytes } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, isForeignKeyViolation, isUniqueViolation } from "../db/index.ts";
@@ -10,7 +9,7 @@ import { loadTeamDraw } from "../services/chit-key.ts";
 import { asyncHandler } from "../utils/async-handler.ts";
 import { ApiError, ApiResponse } from "../utils/ApiResponse.ts";
 import { sendCredentials } from "../utils/mailer.ts";
-import { hashPassword } from "../utils/password-helper.ts";
+import { generatePassword, hashPassword } from "../utils/password-helper.ts";
 import { emailSchema, publicUser } from "./user.controller.ts";
 
 export const createTeamSchema = z.object({ name: z.string().trim().min(1).max(100) });
@@ -24,7 +23,6 @@ export const userParamsSchema = z.object({ userId: z.coerce.number().int().posit
 
 type TeamParams = z.infer<typeof teamParamsSchema>;
 
-const generatePassword = () => randomBytes(6).toString("base64url"); // 8 chars, emailed to the user only
 
 export const setUserActiveSchema = z.object({ active: z.boolean() });
 export const setTeamUsersActiveSchema = z.object({
