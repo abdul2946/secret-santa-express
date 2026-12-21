@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { randomBytes } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, isForeignKeyViolation, isUniqueViolation } from "../db/index.ts";
 import { chits, teams, users } from "../db/schema.ts";
@@ -22,6 +22,11 @@ type TeamParams = z.infer<typeof teamParamsSchema>;
 const generatePassword = () => randomBytes(6).toString("base64url"); // 8 chars, shown to the admin once
 
 export const setUserActiveSchema = z.object({ active: z.boolean() });
+export const setTeamUsersActiveSchema = z.object({
+	active: z.boolean(),
+	// Leave out to change every user in the team.
+	userIds: z.array(z.number().int().positive()).min(1).max(1000).optional(),
+});
 
 const STRANDED = "This change would leave a team member with only their own chit to pick";
 
@@ -158,6 +163,36 @@ export const setUserActive = asyncHandler(async (req: Request, res: Response) =>
 		return updated!;
 	});
 	return res.json(new ApiResponse(200, publicUser(user), active ? "User activated" : "User deactivated"));
+});
+
+// Several users at once, or the whole team when userIds is left out. Users already in the draw
+// can't be deactivated, so they are skipped and named in the reply instead of failing the batch.
+export const setTeamUsersActive = asyncHandler(async (req: Request, res: Response) => {
+	const { teamId } = getParams<TeamParams>(req);
+	const { active, userIds } = getBody<z.infer<typeof setTeamUsersActiveSchema>>(req);
+	await findTeam(teamId);
+
+	const result = await withTeamLock(teamId, async () => {
+		const team = await db
+			.select({ id: users.id, name: users.name, active: users.active })
+			.from(users)
+			.where(and(eq(users.teamId, teamId), eq(users.role, "user")));
+		if (userIds?.some((id) => !team.some((u) => u.id === id)))
+			throw new ApiError(404, "Some selected users are not in this team");
+
+		const { memberIds, teamChits } = await drawState(teamId);
+		const chosen = team.filter((u) => (!userIds || userIds.includes(u.id)) && u.active !== active);
+		const inDraw = (id: number) => teamChits.some((c) => c.giverId === id || c.receiverId === id);
+		const skipped = active ? [] : chosen.filter((u) => inDraw(u.id));
+		const changing = chosen.filter((u) => !skipped.includes(u)).map((u) => u.id);
+
+		const next = active ? [...memberIds, ...changing] : memberIds.filter((id) => !changing.includes(id));
+		if (strandsSomeone(next, teamChits)) throw new ApiError(409, STRANDED);
+
+		if (changing.length > 0) await db.update(users).set({ active }).where(inArray(users.id, changing));
+		return { updated: changing.length, skipped: skipped.map((u) => u.name) };
+	});
+	return res.json(new ApiResponse(200, result, `${result.updated} user(s) ${active ? "activated" : "deactivated"}`));
 });
 
 export const removeUser = asyncHandler(async (req: Request, res: Response) => {
