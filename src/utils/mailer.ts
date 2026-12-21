@@ -5,8 +5,8 @@ const from = process.env.MAIL_FROM; // e.g. "Secret Santa <santa@your-domain.com
 if (!apiKey || !from) throw new Error("RESEND_API_KEY and MAIL_FROM must be set to send password emails");
 const resend = new Resend(apiKey);
 
-// The frontend's address (already configured for CORS), used for the sign-in button.
-const loginUrl = `${process.env.CORS_ORIGIN ?? "http://localhost:3000"}/login`;
+// The frontend's address, for the sign-in button (CORS_ORIGIN can be "*", so it can't be reused here).
+const loginUrl = `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "")}/login`;
 
 const escapeHtml = (s: string) =>
 	s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
