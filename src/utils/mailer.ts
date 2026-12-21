@@ -1,7 +1,8 @@
 import { Resend } from "resend";
 
 const apiKey = process.env.RESEND_API_KEY;
-const from = process.env.MAIL_FROM; // e.g. "Secret Santa <santa@your-domain.com>", on a domain verified in Resend
+// Hosting dashboards keep quotes pasted from .env literally, which Resend rejects as an invalid `from`.
+const from = process.env.MAIL_FROM?.trim().replace(/^(["'])(.*)\1$/, "$2"); // e.g. "Secret Santa <santa@your-domain.com>", on a domain verified in Resend
 if (!apiKey || !from) throw new Error("RESEND_API_KEY and MAIL_FROM must be set to send password emails");
 const resend = new Resend(apiKey);
 
