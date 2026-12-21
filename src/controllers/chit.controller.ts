@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, isUniqueViolation } from "../db/index.ts";
 import { chits, users } from "../db/schema.ts";
 import { chooseReceiver, withTeamLock } from "../services/chit-draw.ts";
@@ -10,13 +10,14 @@ export const pickChit = asyncHandler(async (req: Request, res: Response) => {
 	const user = req.user!;
 	const teamId = user.teamId;
 	if (!teamId) throw new ApiError(400, "You are not in a team");
+	if (!user.active) throw new ApiError(403, "You have been removed from this draw");
 
 	// Picks in a team run one at a time, so no concurrent pick can strand the last picker with their own chit.
 	const receiver = await withTeamLock(teamId, async () => {
 		const members = await db
 			.select({ id: users.id, name: users.name })
 			.from(users)
-			.where(eq(users.teamId, teamId));
+			.where(and(eq(users.teamId, teamId), eq(users.active, true)));
 		const teamChits = await db
 			.select({ giverId: chits.giverId, receiverId: chits.receiverId })
 			.from(chits)

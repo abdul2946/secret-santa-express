@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db, isForeignKeyViolation, isUniqueViolation } from "../db/index.ts";
 import { chits, teams, users } from "../db/schema.ts";
 import { getBody, getParams } from "../middlewares/validate-data.middleware.ts";
-import { withTeamLock } from "../services/chit-draw.ts";
+import { strandsSomeone, withTeamLock } from "../services/chit-draw.ts";
 import { asyncHandler } from "../utils/async-handler.ts";
 import { ApiError, ApiResponse } from "../utils/ApiResponse.ts";
 import { hashPassword } from "../utils/password-helper.ts";
@@ -20,6 +20,41 @@ export const userParamsSchema = z.object({ userId: z.coerce.number().int().posit
 type TeamParams = z.infer<typeof teamParamsSchema>;
 
 const generatePassword = () => randomBytes(6).toString("base64url"); // 8 chars, shown to the admin once
+
+export const setUserActiveSchema = z.object({ active: z.boolean() });
+
+const STRANDED = "This change would leave a team member with only their own chit to pick";
+
+// Active members and the chits drawn so far in a team.
+const drawState = async (teamId: number) => {
+	const members = await db
+		.select({ id: users.id })
+		.from(users)
+		.where(and(eq(users.teamId, teamId), eq(users.active, true)));
+	const teamChits = await db
+		.select({ giverId: chits.giverId, receiverId: chits.receiverId })
+		.from(chits)
+		.innerJoin(users, eq(users.id, chits.giverId))
+		.where(eq(users.teamId, teamId));
+	return { memberIds: members.map((m) => m.id), teamChits };
+};
+
+// Only regular users; their team never changes, so it is safe to read before taking the team lock.
+const findMember = async (userId: number) => {
+	const [user] = await db
+		.select()
+		.from(users)
+		.where(and(eq(users.id, userId), eq(users.role, "user")))
+		.limit(1);
+	if (!user?.teamId) throw new ApiError(404, "User not found");
+	return { ...user, teamId: user.teamId };
+};
+
+// Someone who has picked or been picked holds up another person's gift, so they must stay.
+const assertNotInDraw = (userId: number, teamChits: { giverId: number; receiverId: number }[]) => {
+	if (teamChits.some((c) => c.giverId === userId || c.receiverId === userId))
+		throw new ApiError(409, "This user has already picked or been picked, so they must stay in the draw");
+};
 
 const findTeam = async (teamId: number) => {
 	const [team] = await db.select().from(teams).where(eq(teams.id, teamId)).limit(1);
@@ -76,13 +111,9 @@ export const addMember = asyncHandler(async (req: Request, res: Response) => {
 	const password = generatePassword();
 	const hashed = await hashPassword(password);
 	const user = await withTeamLock(teamId, async () => {
-		// Once everyone has picked, only the newcomer's own chit would be left for them.
-		const [draw] = await db
-			.select({ members: sql<number>`count(*)::int`, picked: sql<number>`count(${chits.id})::int` })
-			.from(users)
-			.leftJoin(chits, eq(chits.giverId, users.id))
-			.where(eq(users.teamId, teamId));
-		if (draw!.members > 0 && draw!.picked === draw!.members)
+		const { memberIds, teamChits } = await drawState(teamId);
+		// 0 stands in for the new member's id (serial ids start at 1).
+		if (strandsSomeone([...memberIds, 0], teamChits))
 			throw new ApiError(409, "Everyone in this team has already picked; a new member would have no one to draw");
 
 		try {
@@ -111,6 +142,37 @@ export const resetUserPassword = asyncHandler(async (req: Request, res: Response
 	return res.json(new ApiResponse(200, { user: publicUser(user), password }, "Password reset"));
 });
 
+// Deactivated users stay in the team but neither pick nor get picked.
+export const setUserActive = asyncHandler(async (req: Request, res: Response) => {
+	const { userId } = getParams<z.infer<typeof userParamsSchema>>(req);
+	const { active } = getBody<z.infer<typeof setUserActiveSchema>>(req);
+	const member = await findMember(userId);
+
+	const user = await withTeamLock(member.teamId, async () => {
+		const { memberIds, teamChits } = await drawState(member.teamId);
+		if (!active) assertNotInDraw(userId, teamChits);
+		const others = memberIds.filter((id) => id !== userId);
+		if (strandsSomeone(active ? [...others, userId] : others, teamChits)) throw new ApiError(409, STRANDED);
+
+		const [updated] = await db.update(users).set({ active }).where(eq(users.id, userId)).returning();
+		return updated!;
+	});
+	return res.json(new ApiResponse(200, publicUser(user), active ? "User activated" : "User deactivated"));
+});
+
+export const removeUser = asyncHandler(async (req: Request, res: Response) => {
+	const { userId } = getParams<z.infer<typeof userParamsSchema>>(req);
+	const member = await findMember(userId);
+
+	await withTeamLock(member.teamId, async () => {
+		const { memberIds, teamChits } = await drawState(member.teamId);
+		assertNotInDraw(userId, teamChits);
+		if (strandsSomeone(memberIds.filter((id) => id !== userId), teamChits)) throw new ApiError(409, STRANDED);
+		await db.delete(users).where(eq(users.id, userId));
+	});
+	return res.json(new ApiResponse(200, null, "User removed"));
+});
+
 // Shows who has picked, never whom they picked.
 export const listMembers = asyncHandler(async (req: Request, res: Response) => {
 	const { teamId } = getParams<TeamParams>(req);
@@ -121,6 +183,7 @@ export const listMembers = asyncHandler(async (req: Request, res: Response) => {
 			id: users.id,
 			name: users.name,
 			phone: users.phone,
+			active: users.active,
 			hasPicked: sql<boolean>`${chits.id} is not null`,
 		})
 		.from(users)

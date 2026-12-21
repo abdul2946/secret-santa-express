@@ -22,7 +22,19 @@ export function chooseReceiver(
 	return options[Math.floor(random() * options.length)]!;
 }
 
-const teamLocks = new Map<number, Promise<unknown>>();
+/**
+ * True if the draw has started and the one person left to pick has only their own chit open.
+ * Any other state can always finish, so checking this before a team change keeps everyone in.
+ */
+export function strandsSomeone(memberIds: number[], chits: { giverId: number; receiverId: number }[]): boolean {
+	const pickedGivers = new Set(chits.map((c) => c.giverId));
+	const takenReceivers = new Set(chits.map((c) => c.receiverId));
+	const pickers = memberIds.filter((id) => !pickedGivers.has(id));
+	const open = memberIds.filter((id) => !takenReceivers.has(id));
+	return chits.length > 0 && pickers.length === 1 && open.length === 1 && pickers[0] === open[0];
+}
+
+const teamLocks =new Map<number, Promise<unknown>>();
 
 /**
  * Run `fn` only after every earlier call for the same team has finished, so draw reads and writes never interleave.

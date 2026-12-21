@@ -1,4 +1,4 @@
-import { integer, pgEnum, pgTable, serial, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { boolean, integer, pgEnum, pgTable, serial, text, timestamp, varchar } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["admin", "user"]);
 
@@ -16,6 +16,8 @@ export const users = pgTable("users", {
 	role: roleEnum("role").default("user").notNull(),
 	// null for admins
 	teamId: integer("team_id").references(() => teams.id),
+	// Inactive users neither pick nor get picked.
+	active: boolean("active").default(true).notNull(),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
