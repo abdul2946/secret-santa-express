@@ -13,12 +13,12 @@ export const emailSchema = z.string().trim().toLowerCase().pipe(z.email("Invalid
 
 export const loginSchema = z.object({
 	email: emailSchema,
-	password: z.string().min(1),
+	password: z.string().trim().min(1), // copying from the email often adds a trailing space or newline
 });
 
 export const changePasswordSchema = z.object({
-	currentPassword: z.string().min(1),
-	newPassword: z.string().min(8).max(72), // bcrypt ignores bytes past 72
+	currentPassword: z.string().trim().min(1),
+	newPassword: z.string().trim().min(8).max(72), // bcrypt ignores bytes past 72
 });
 
 const cookieOptions = {
