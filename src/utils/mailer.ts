@@ -1,10 +1,13 @@
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 
-const apiKey = process.env.RESEND_API_KEY;
-// Hosting dashboards keep quotes pasted from .env literally, which Resend rejects as an invalid `from`.
-const from = process.env.MAIL_FROM?.trim().replace(/^(["'])(.*)\1$/, "$2"); // e.g. "Secret Santa <santa@your-domain.com>", on a domain verified in Resend
-if (!apiKey || !from) throw new Error("RESEND_API_KEY and MAIL_FROM must be set to send password emails");
-const resend = new Resend(apiKey);
+// Hosting dashboards keep quotes pasted from .env literally, so strip them.
+const env = (key: string) => process.env[key]?.trim().replace(/^(["'])(.*)\1$/, "$2");
+const user = env("SMTP_USER"); // the Gmail address
+const pass = env("SMTP_PASS")?.replace(/\s/g, ""); // a Google App Password (Google shows it with spaces), not the account password
+if (!user || !pass) throw new Error("SMTP_USER and SMTP_PASS must be set to send password emails");
+// Gmail rewrites any other sender address to the account's own, so only the display name is configurable.
+const from = { name: env("MAIL_FROM_NAME") || "Secret Santa", address: user };
+const transport = nodemailer.createTransport({ service: "gmail", auth: { user, pass } });
 
 // The frontend's address, for the sign-in button (CORS_ORIGIN can be "*", so it can't be reused here).
 const loginUrl = `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "")}/login`;
@@ -86,9 +89,8 @@ export function credentialsEmail(name: string, email: string, password: string, 
 	return { subject, html, text };
 }
 
-/** Email a user their sign-in details. Throws if Resend refuses the message. */
+/** Email a user their sign-in details. Throws if Gmail refuses the message. */
 export async function sendCredentials(to: { name: string; email: string }, password: string, reason: "new" | "reset") {
 	const { subject, html, text } = credentialsEmail(to.name, to.email, password, reason);
-	const { error } = await resend.emails.send({ from: from!, to: to.email, subject, html, text });
-	if (error) throw new Error(`Resend: ${error.message}`);
+	await transport.sendMail({ from, to: { name: to.name, address: to.email }, subject, html, text });
 }
