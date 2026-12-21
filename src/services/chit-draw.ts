@@ -21,3 +21,15 @@ export function chooseReceiver(
 	if (options.length === 0) return null;
 	return options[Math.floor(random() * options.length)]!;
 }
+
+const teamLocks = new Map<number, Promise<unknown>>();
+
+/**
+ * Run `fn` only after every earlier call for the same team has finished, so draw reads and writes never interleave.
+ * shortcut: in-process only; if the API ever runs as several instances, move to a DB lock (needs a non-HTTP driver).
+ */
+export function withTeamLock<T>(teamId: number, fn: () => Promise<T>): Promise<T> {
+	const run = (teamLocks.get(teamId) ?? Promise.resolve()).catch(() => {}).then(fn);
+	teamLocks.set(teamId, run);
+	return run;
+}

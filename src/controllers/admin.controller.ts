@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db, isForeignKeyViolation, isUniqueViolation } from "../db/index.ts";
 import { chits, teams, users } from "../db/schema.ts";
 import { getBody, getParams } from "../middlewares/validate-data.middleware.ts";
+import { withTeamLock } from "../services/chit-draw.ts";
 import { asyncHandler } from "../utils/async-handler.ts";
 import { ApiError, ApiResponse } from "../utils/ApiResponse.ts";
 import { hashPassword } from "../utils/password-helper.ts";
@@ -73,16 +74,26 @@ export const addMember = asyncHandler(async (req: Request, res: Response) => {
 	await findTeam(teamId);
 
 	const password = generatePassword();
-	try {
-		const [user] = await db
-			.insert(users)
-			.values({ name, phone, teamId, password: await hashPassword(password) })
-			.returning();
-		return res.status(201).json(new ApiResponse(201, { user: publicUser(user!), password }, "User created"));
-	} catch (err) {
-		if (isUniqueViolation(err)) throw new ApiError(409, "This phone number is already registered");
-		throw err;
-	}
+	const hashed = await hashPassword(password);
+	const user = await withTeamLock(teamId, async () => {
+		// Once everyone has picked, only the newcomer's own chit would be left for them.
+		const [draw] = await db
+			.select({ members: sql<number>`count(*)::int`, picked: sql<number>`count(${chits.id})::int` })
+			.from(users)
+			.leftJoin(chits, eq(chits.giverId, users.id))
+			.where(eq(users.teamId, teamId));
+		if (draw!.members > 0 && draw!.picked === draw!.members)
+			throw new ApiError(409, "Everyone in this team has already picked; a new member would have no one to draw");
+
+		try {
+			const [created] = await db.insert(users).values({ name, phone, teamId, password: hashed }).returning();
+			return created!;
+		} catch (err) {
+			if (isUniqueViolation(err)) throw new ApiError(409, "This phone number is already registered");
+			throw err;
+		}
+	});
+	return res.status(201).json(new ApiResponse(201, { user: publicUser(user), password }, "User created"));
 });
 
 // Only regular users: admins change their own password via /auth/password.
