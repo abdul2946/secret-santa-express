@@ -11,7 +11,8 @@ export const teams = pgTable("teams", {
 export const users = pgTable("users", {
 	id: serial("id").primaryKey(),
 	name: varchar("name", { length: 100 }).notNull(),
-	phone: varchar("phone", { length: 20 }).notNull().unique(),
+	// Stored lower-cased so lookups are case-insensitive.
+	email: varchar("email", { length: 254 }).notNull().unique(),
 	password: text("password").notNull(),
 	role: roleEnum("role").default("user").notNull(),
 	// null for admins

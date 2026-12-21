@@ -1,0 +1,65 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ad4544ea-f6d3-4f37-b6d4-99d960b634be",
+  "prevIds": [
+    "af1e0201-1170-4769-8ae5-14bded6534ba"
+  ],
+  "footprints": [
+    {
+      "statementType": "rename_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "users",
+        "phone"
+      ],
+      "writes": [
+        "s|col|public.users.phone",
+        "n|col|public.users.phone",
+        "s|col|public.users.email",
+        "n|col|public.users.email"
+      ],
+      "reads": [
+        "n|tbl|public.users",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "users",
+        "email"
+      ],
+      "writes": [
+        "s|colprop|public.users.email.type",
+        "s|colprop|public.users.email.default"
+      ],
+      "reads": [
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.users.email"
+      ],
+      "sqlHash": "de97c0ac9f5a0ebb"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"users\",\"phone\"]",
+      "set": {
+        "name": "email"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"users\",\"email\"]",
+      "set": {
+        "type": "varchar(254)"
+      }
+    }
+  ]
+}

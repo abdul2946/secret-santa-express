@@ -9,18 +9,22 @@ import { strandsSomeone, withTeamLock } from "../services/chit-draw.ts";
 import { loadTeamDraw } from "../services/chit-key.ts";
 import { asyncHandler } from "../utils/async-handler.ts";
 import { ApiError, ApiResponse } from "../utils/ApiResponse.ts";
+import { sendCredentials } from "../utils/mailer.ts";
 import { hashPassword } from "../utils/password-helper.ts";
-import { phoneSchema, publicUser } from "./user.controller.ts";
+import { emailSchema, publicUser } from "./user.controller.ts";
 
 export const createTeamSchema = z.object({ name: z.string().trim().min(1).max(100) });
-export const addMemberSchema = z.object({ name: z.string().trim().min(1).max(100), phone: phoneSchema });
+export const addMemberSchema = z.object({ name: z.string().trim().min(1).max(100), email: emailSchema });
+export const updateEmailSchema = z.object({ email: emailSchema });
+
+const EMAIL_TAKEN = "This email is already registered";
 export const teamParamsSchema = z.object({ teamId: z.coerce.number().int().positive() });
 
 export const userParamsSchema = z.object({ userId: z.coerce.number().int().positive() });
 
 type TeamParams = z.infer<typeof teamParamsSchema>;
 
-const generatePassword = () => randomBytes(6).toString("base64url"); // 8 chars, shown to the admin once
+const generatePassword = () => randomBytes(6).toString("base64url"); // 8 chars, emailed to the user only
 
 export const setUserActiveSchema = z.object({ active: z.boolean() });
 export const setTeamUsersActiveSchema = z.object({
@@ -103,7 +107,7 @@ export const listTeams = asyncHandler(async (_req: Request, res: Response) => {
 
 export const addMember = asyncHandler(async (req: Request, res: Response) => {
 	const { teamId } = getParams<TeamParams>(req);
-	const { name, phone } = getBody<z.infer<typeof addMemberSchema>>(req);
+	const { name, email } = getBody<z.infer<typeof addMemberSchema>>(req);
 	await findTeam(teamId);
 
 	const password = generatePassword();
@@ -114,15 +118,24 @@ export const addMember = asyncHandler(async (req: Request, res: Response) => {
 		if (strandsSomeone([...memberIds, 0], teamChits))
 			throw new ApiError(409, "Everyone in this team has already picked; a new member would have no one to draw");
 
+		let created;
 		try {
-			const [created] = await db.insert(users).values({ name, phone, teamId, password: hashed }).returning();
-			return created!;
+			[created] = await db.insert(users).values({ name, email, teamId, password: hashed }).returning();
 		} catch (err) {
-			if (isUniqueViolation(err)) throw new ApiError(409, "This phone number is already registered");
+			if (isUniqueViolation(err)) throw new ApiError(409, EMAIL_TAKEN);
 			throw err;
 		}
+		// Still under the lock, so nobody can have drawn them yet: undo the user if the password never reaches them.
+		try {
+			await sendCredentials(created!, password, "new");
+		} catch (err) {
+			await db.delete(users).where(eq(users.id, created!.id));
+			console.error(err);
+			throw new ApiError(502, "Could not send the password email, so the user was not added. Please try again.");
+		}
+		return created!;
 	});
-	return res.status(201).json(new ApiResponse(201, { user: publicUser(user), password }, "User created"));
+	return res.status(201).json(new ApiResponse(201, { user: publicUser(user) }, `User created; password emailed to ${email}`));
 });
 
 // Only regular users: admins change their own password via /auth/password.
@@ -137,7 +150,27 @@ export const resetUserPassword = asyncHandler(async (req: Request, res: Response
 		.returning();
 	if (!user) throw new ApiError(404, "User not found");
 
-	return res.json(new ApiResponse(200, { user: publicUser(user), password }, "Password reset"));
+	try {
+		await sendCredentials(user, password, "reset");
+	} catch (err) {
+		console.error(err);
+		throw new ApiError(502, "The password was reset but the email could not be sent. Please reset it again.");
+	}
+	return res.json(new ApiResponse(200, { user: publicUser(user) }, `New password emailed to ${user.email}`));
+});
+
+// Any user, admins included: users moved over from phone login start with a placeholder email.
+export const updateUserEmail = asyncHandler(async (req: Request, res: Response) => {
+	const { userId } = getParams<z.infer<typeof userParamsSchema>>(req);
+	const { email } = getBody<z.infer<typeof updateEmailSchema>>(req);
+	try {
+		const [user] = await db.update(users).set({ email }).where(eq(users.id, userId)).returning();
+		if (!user) throw new ApiError(404, "User not found");
+		return res.json(new ApiResponse(200, publicUser(user), "Email updated"));
+	} catch (err) {
+		if (isUniqueViolation(err)) throw new ApiError(409, EMAIL_TAKEN);
+		throw err;
+	}
 });
 
 // Deactivated users stay in the team but neither pick nor get picked.
@@ -210,7 +243,7 @@ export const listMembers = asyncHandler(async (req: Request, res: Response) => {
 		.select({
 			id: users.id,
 			name: users.name,
-			phone: users.phone,
+			email: users.email,
 			active: users.active,
 			hasPicked: sql<boolean>`${chits.id} is not null`,
 		})

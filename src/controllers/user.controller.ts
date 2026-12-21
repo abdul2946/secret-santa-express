@@ -9,10 +9,10 @@ import { ApiError, ApiResponse } from "../utils/ApiResponse.ts";
 import { comparePassword, hashPassword } from "../utils/password-helper.ts";
 import { genAccessToken } from "../utils/token-utils.ts";
 
-export const phoneSchema = z.string().trim().regex(/^\+?\d{7,15}$/, "Invalid phone number");
+export const emailSchema = z.string().trim().toLowerCase().pipe(z.email("Invalid email address").max(254));
 
 export const loginSchema = z.object({
-	phone: phoneSchema,
+	email: emailSchema,
 	password: z.string().min(1),
 });
 
@@ -29,11 +29,11 @@ const cookieOptions = {
 export const publicUser = ({ password, ...rest }: typeof users.$inferSelect) => rest;
 
 export const login = asyncHandler(async (req: Request, res: Response) => {
-	const { phone, password } = getBody<z.infer<typeof loginSchema>>(req);
+	const { email, password } = getBody<z.infer<typeof loginSchema>>(req);
 
-	const [user] = await db.select().from(users).where(eq(users.phone, phone)).limit(1);
+	const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
 	if (!user || !(await comparePassword(password, user.password))) {
-		throw new ApiError(401, "Invalid phone number or password");
+		throw new ApiError(401, "Invalid email or password");
 	}
 
 	const accessToken = genAccessToken(user);
